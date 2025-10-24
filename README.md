@@ -9,6 +9,10 @@ This project is a Flask-based web application that provides personalized fitness
 *   **Anomaly Detection:** Identifies unusual heart rate patterns that might indicate overexertion or other issues.
 *   **Web-Based UI:** A simple and intuitive web interface to input data and view results.
 
+![Web UI](https://res.cloudinary.com/dihvty4sl/image/upload/v1761315455/Screenshot_2025-10-24_194130_nww8x2.png)
+![Web UI](https://res.cloudinary.com/dihvty4sl/image/upload/v1761315437/Screenshot_2025-10-24_194146_ym05jy.png)
+
+
 ## Getting Started
 
 ### Prerequisites
