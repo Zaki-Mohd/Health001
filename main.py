@@ -1,11 +1,14 @@
+
+from flask import Flask, request, jsonify, send_from_directory
 import pandas as pd
 from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import IsolationForest
-import matplotlib.pyplot as plt
-import plotly.graph_objs as go
-from plotly.subplots import make_subplots
+import numpy as np
 
-# =================== 1. LOAD FITLIFE360 DATASET ===================
+# Initialize Flask app
+app = Flask(__name__, static_folder='static')
+
+# =================== 1. LOAD AND PREPARE FITLIFE360 DATASET ===================
 dataset_path = "health_fitness_dataset.csv"
 df_train = pd.read_csv(dataset_path)
 
@@ -15,190 +18,111 @@ df_train['intensity_num'] = df_train['intensity'].map({'Low': 1, 'Medium': 2, 'H
 # One-hot encode activity_type
 df_train = pd.get_dummies(df_train, columns=['activity_type'])
 
-# Features and target
+# Features and target for the model
 feature_cols = ['avg_heart_rate', 'duration_minutes', 'intensity_num']
+# Add all activity type columns from the training set
 feature_cols += [col for col in df_train.columns if col.startswith('activity_type_')]
 
 X_train = df_train[feature_cols]
 y_train = df_train['calories_burned']
 
+
 # =================== 2. TRAIN CALORIES PREDICTION MODEL ===================
 model = LinearRegression()
 model.fit(X_train, y_train)
-print("✅ Model trained on health fitness dataset.")
+print("✅ Model trained and ready.")
 
-# =================== 3. DYNAMIC USER INPUT ===================
-print("\nEnter your workout details below:")
 
-user_inputs = []
-while True:
-    avg_hr = float(input("Average Heart Rate (bpm): "))
-    duration = float(input("Duration (minutes): "))
-    intensity = input("Intensity (Low / Medium / High): ").capitalize()
-    activity_type = input("Activity Type (Run / Ride / Walk / Swim / Yoga / etc.): ").capitalize()
-    distance = float(input("Distance (km): "))
+# =================== 3. FLASK ROUTES ===================
 
-    user_inputs.append({
-        'avg_heart_rate': avg_hr,
-        'duration_minutes': duration,
-        'intensity_num': {'Low': 1, 'Medium': 2, 'High': 3}.get(intensity, 2),
-        f'activity_type_{activity_type}': 1,
-        'distance_km': distance
-    })
+# Serve the main HTML file
+@app.route('/')
+def index():
+    return send_from_directory(app.static_folder, 'index.html')
 
-    more = input("Add another activity? (y/n): ").lower()
-    if more != 'y':
-        break
+# Serve static files (CSS, JS)
+@app.route('/<path:path>')
+def send_static(path):
+    return send_from_directory(app.static_folder, path)
 
-# =================== 4. PREPARE INPUT DATAFRAME ===================
-df_input = pd.DataFrame(user_inputs)
+# Prediction endpoint
+@app.route('/predict', methods=['POST'])
+def predict():
+    try:
+        data = request.get_json()
 
-# Backup distance before aligning model columns
-extra_cols = df_input[['distance_km']].copy()
+        # Create DataFrame for a single prediction
+        df_input = pd.DataFrame([data])
 
-# Align with training columns
-df_model = df_input.copy()
-for col in X_train.columns:
-    if col not in df_model.columns:
-        df_model[col] = 0
-df_model = df_model[X_train.columns]
+        # =================== 4. PREPARE INPUT DATAFRAME ===================
 
-# =================== 5. PREDICT CALORIES ===================
-df_input['predicted_calories'] = model.predict(df_model)
+        # a. Process intensity
+        df_input['intensity_num'] = df_input['intensity'].map({'Low': 1, 'Medium': 2, 'High': 3})
 
-# Restore distance column
-df_input['distance_km'] = extra_cols['distance_km']
+        # b. One-hot encode activity type
+        activity_col = f"activity_type_{data['activity_type'].capitalize()}"
+        
+        # c. Align with training columns
+        df_model = pd.DataFrame(columns=X_train.columns)
+        df_model.loc[0] = 0 # Initialize with zeros
+        
+        for col in df_input.columns:
+            if col in df_model.columns:
+                df_model[col] = df_input[col].values
+        
+        if activity_col in df_model.columns:
+            df_model[activity_col] = 1
+        
+        df_model = df_model.fillna(0)
 
-# =================== 6. ADDITIONAL METRICS ===================
-# a. Average speed (km/h)
-df_input['avg_speed_kmh'] = df_input['distance_km'] / (df_input['duration_minutes'] / 60)
 
-# b. HR zones
-def hr_zone(hr):
-    if hr < 120:
-        return 'Fat-burning'
-    elif hr < 150:
-        return 'Cardio'
-    else:
-        return 'Peak'
+        # =================== 5. PREDICT CALORIES ===================
+        predicted_calories = model.predict(df_model[X_train.columns])[0]
+        df_input['predicted_calories'] = predicted_calories
 
-df_input['hr_zone'] = df_input['avg_heart_rate'].apply(hr_zone)
+        # =================== 6. ADDITIONAL METRICS ===================
+        df_input['avg_speed_kmh'] = df_input['distance_km'] / (df_input['duration_minutes'] / 60)
 
-# c. Overload
-df_input['overload'] = df_input.apply(
-    lambda row: True if row['avg_heart_rate'] > 160 and row['duration_minutes'] < 20 else False, axis=1
-)
+        def hr_zone(hr):
+            if hr < 120: return 'Fat-burning'
+            elif hr < 150: return 'Cardio'
+            else: return 'Peak'
+        df_input['hr_zone'] = df_input['avg_heart_rate'].apply(hr_zone)
 
-# d. HR anomaly detection
-iso = IsolationForest(contamination=0.1, random_state=42)
-df_input['hr_anomaly'] = iso.fit_predict(df_input[['avg_heart_rate']])
-anomalies = df_input[df_input['hr_anomaly'] == -1]
+        df_input['overload'] = df_input.apply(
+            lambda row: True if row['avg_heart_rate'] > 160 and row['duration_minutes'] < 20 else False, axis=1
+        )
+        
+        # Simple anomaly score (not a full-fledged detection for a single point)
+        # A high score might indicate an unusual combination
+        anomaly_score = (df_input['avg_heart_rate'] - X_train['avg_heart_rate'].mean()) / X_train['avg_heart_rate'].std()
+        df_input['hr_anomaly'] = '⚠️ High' if np.abs(anomaly_score[0]) > 2 else '✅ Normal'
+        
+        # =================== 7. FITNESS SCORE ===================
+        df_input['fitness_score'] = (df_input['avg_speed_kmh'] / df_input['avg_heart_rate']) * 100
+        avg_score = df_input['fitness_score'].mean()
+        
+        if avg_score > 1.0: status = "Improving 👍"
+        elif avg_score > 0.7: status = "Stable 🙂"
+        else: status = "Needs Attention ⚠️"
+        
+        # =================== 8. COMPILE RESULTS ===================
+        result = {
+            'predicted_calories': round(df_input['predicted_calories'].iloc[0], 2),
+            'avg_speed_kmh': round(df_input['avg_speed_kmh'].iloc[0], 2),
+            'hr_zone': df_input['hr_zone'].iloc[0],
+            'overload': '⚠️ Yes' if df_input['overload'].iloc[0] else '✅ No',
+            'hr_anomaly': df_input['hr_anomaly'].iloc[0],
+            'fitness_score': round(avg_score, 2),
+            'fitness_status': status
+        }
 
-# =================== 7. PRINT RESULTS ===================
-for idx, row in df_input.iterrows():
-    print(f"\nActivity {idx + 1}:")
-    print(f"  HR={row['avg_heart_rate']:.1f}, Duration={row['duration_minutes']:.1f} min, Distance={row['distance_km']:.2f} km")
-    print(f"  Predicted Calories={row['predicted_calories']:.2f}, Avg Speed={row['avg_speed_kmh']:.2f} km/h")
-    print(f"  HR Zone={row['hr_zone']}")
-    print(f"  Overload: {'⚠️ Yes' if row['overload'] else '✅ No'}")
-    print(f"  HR Anomaly: {'⚠️ Possible arrhythmia risk' if row['hr_anomaly']==-1 else '✅ Normal'}")
+        return jsonify(result)
 
-print(f"\nTotal HR anomalies detected: {len(anomalies)}")
+    except Exception as e:
+        print(f"Error: {e}")
+        return jsonify({"error": "An error occurred during prediction."}), 500
 
-# =================== 8. VISUALIZE HEART RATE ===================
-plt.figure(figsize=(10, 5))
-plt.plot(df_input.index, df_input['avg_heart_rate'], label='HR')
-plt.scatter(anomalies.index, anomalies['avg_heart_rate'], color='red', label='Anomaly')
-plt.xlabel("Activity Index")
-plt.ylabel("Average Heart Rate")
-plt.title("Heart Rate Anomalies (Manual Input)")
-plt.legend()
-plt.show()
 
-# =================== 9. FITNESS TREND ANALYSIS ===================
-df_input['activity_index'] = range(1, len(df_input) + 1)
-df_input['rolling_avg_speed'] = df_input['avg_speed_kmh'].rolling(window=5, min_periods=1).mean()
-
-print("\n📊 Fitness Trend (rolling average):")
-for idx, row in df_input.iterrows():
-    trend = "Stable"
-    if row['avg_speed_kmh'] > row['rolling_avg_speed']:
-        trend = "Improving"
-    elif row['avg_speed_kmh'] < row['rolling_avg_speed']:
-        trend = "Declining"
-    print(f"Activity {idx + 1}: Rolling Avg Speed={row['rolling_avg_speed']:.2f} km/h, Trend: {trend}")
-
-# =================== 10. FITNESS SCORE ===================
-df_input['fitness_score'] = (df_input['avg_speed_kmh'] / df_input['avg_heart_rate']) * 100
-avg_score = df_input['fitness_score'].mean()
-
-if avg_score > 1.0:
-    status = "Fitness improving 👍"
-elif avg_score > 0.7:
-    status = "Fitness stable 🙂"
-else:
-    status = "Fitness needs attention ⚠️"
-
-print(f"\n🏋️ Overall Fitness Score: {avg_score:.2f} -> {status}")
-
-# =================== 11. INTERACTIVE DASHBOARD ===================
-fig = make_subplots(
-    rows=3, cols=1, shared_xaxes=True,
-    subplot_titles=("Heart Rate & HR Zones", "Predicted Calories", "Average Speed")
-)
-
-# Heart Rate with zones
-zone_colors = {'Fat-burning': 'green', 'Cardio': 'orange', 'Peak': 'red'}
-for zone in df_input['hr_zone'].unique():
-    zone_data = df_input[df_input['hr_zone'] == zone]
-    fig.add_trace(
-        go.Scatter(
-            x=zone_data['activity_index'],
-            y=zone_data['avg_heart_rate'],
-            mode='markers+lines',
-            name=f'HR Zone: {zone}',
-            marker=dict(color=zone_colors[zone], size=10),
-            text=[
-                f"HR: {hr}<br>Duration: {dur:.1f} min<br>Calories: {cal:.2f}"
-                for hr, dur, cal in zip(
-                    zone_data['avg_heart_rate'], zone_data['duration_minutes'], zone_data['predicted_calories']
-                )
-            ],
-            hoverinfo='text'
-        ),
-        row=1, col=1
-    )
-
-# Predicted calories
-fig.add_trace(
-    go.Bar(
-        x=df_input['activity_index'],
-        y=df_input['predicted_calories'],
-        name='Predicted Calories',
-        marker_color='orange',
-        text=df_input['predicted_calories'].round(2),
-        hoverinfo='text'
-    ),
-    row=2, col=1
-)
-
-# Average speed
-fig.add_trace(
-    go.Bar(
-        x=df_input['activity_index'],
-        y=df_input['avg_speed_kmh'],
-        name='Average Speed km/h',
-        marker_color='blue',
-        text=df_input['avg_speed_kmh'].round(2),
-        hoverinfo='text'
-    ),
-    row=3, col=1
-)
-
-fig.update_layout(
-    height=900, width=1000,
-    title_text="Dynamic Fitness Prediction Dashboard",
-    showlegend=True
-)
-
-fig.show()
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=8080)

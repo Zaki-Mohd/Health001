@@ -1,0 +1,92 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FitLife360 - Health & Fitness AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="background-animation"></div>
+    <div class="container">
+        <header>
+            <h1>FitLife360</h1>
+            <p>Your AI-Powered Fitness Dashboard</p>
+        </header>
+
+        <main>
+            <div class="form-container">
+                <h2>Enter Your Activity</h2>
+                <form id="prediction-form">
+                    <div class="form-grid">
+                        <div class="input-group">
+                            <label for="avg_heart_rate">Avg. Heart Rate (bpm)</label>
+                            <input type="number" id="avg_heart_rate" name="avg_heart_rate" placeholder="e.g., 140" required>
+                        </div>
+                        <div class="input-group">
+                            <label for="duration_minutes">Duration (minutes)</label>
+                            <input type="number" id="duration_minutes" name="duration_minutes" placeholder="e.g., 45" required>
+                        </div>
+                        <div class="input-group">
+                            <label for="distance_km">Distance (km)</label>
+                            <input type="number" step="0.1" id="distance_km" name="distance_km" placeholder="e.g., 5.2" required>
+                        </div>
+                        <div class="input-group">
+                            <label for="intensity">Intensity</label>
+                            <select id="intensity" name="intensity" required>
+                                <option value="Low">Low</option>
+                                <option value="Medium" selected>Medium</option>
+                                <option value="High">High</option>
+                            </select>
+                        </div>
+                        <div class="input-group full-width">
+                            <label for="activity_type">Activity Type</label>
+                            <input type="text" id="activity_type" name="activity_type" placeholder="e.g., Run, Ride, Walk, Swim, Yoga" required>
+                        </div>
+                    </div>
+                    <button type="submit" class="cta-button">Analyze My Workout</button>
+                </form>
+            </div>
+
+            <div class="results-container" id="results-container" style="display:none;">
+                <h2>Workout Analysis</h2>
+                <div class="results-grid">
+                    <div class="result-item">
+                        <h3>Predicted Calories</h3>
+                        <p id="predicted_calories">-</p>
+                    </div>
+                    <div class="result-item">
+                        <h3>Average Speed</h3>
+                        <p id="avg_speed_kmh">- km/h</p>
+                    </div>
+                    <div class="result-item">
+                        <h3>Heart Rate Zone</h3>
+                        <p id="hr_zone">-</p>
+                    </div>
+                    <div class="result-item">
+                        <h3>Potential Overload</h3>
+                        <p id="overload">-</p>
+                    </div>
+                    <div class="result-item">
+                        <h3>HR Anomaly</h3>
+                        <p id="hr_anomaly">-</p>
+                    </div>
+                    <div class="result-item">
+                        <h3>Fitness Score</h3>
+                        <p id="fitness_score">-</p>
+                    </div>
+                    <div class="result-item full-width">
+                        <h3>Fitness Status</h3>
+                        <p id="fitness_status">-</p>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.11.0/gsap.min.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
